@@ -1,6 +1,7 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
 
 import java.time.DayOfWeek;
+import java.time.LocalDateTime;
 
 public class WeekendSurgeDecorator implements PricingStrategy{
     private final PricingStrategy wrappedStrategy;
@@ -12,8 +13,8 @@ public class WeekendSurgeDecorator implements PricingStrategy{
     }
 
     @Override
-    public double calculatePrice(Ticket ticket) {
-        double basePrice = this.wrappedStrategy.calculatePrice(ticket);
+    public double calculatePrice(Ticket ticket, LocalDateTime exitTime) {
+        double basePrice = this.wrappedStrategy.calculatePrice(ticket, exitTime);
         return isWeekend(ticket)?basePrice*1.5:basePrice;
     }
 

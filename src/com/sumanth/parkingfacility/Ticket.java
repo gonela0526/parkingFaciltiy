@@ -1,4 +1,4 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -16,8 +16,6 @@ public class Ticket {
         this.vehicle = vehicle;
         this.entryTime = entryTime;
         this.parkingSpot = parkingSpot;
-        System.out.println("Ticket created successfully with Vehicle ID: "+ vehicle.getVehicleNumber()+
-                " in the parking spot  "+parkingSpot.toString()+ " at the entry time: "+entryTime.toString());
     }
 
     public void markExit( LocalDateTime exitTime)
@@ -45,12 +43,8 @@ public class Ticket {
         return exitTime;
     }
 
-    public int getBilledHours(){
-        if(this.exitTime == null)
-        {
-            throw new IllegalStateException("Vehicle didn't exited and cannot calculate the Bille dHours");
-        }
-        Duration duration = Duration.between(this.getEntryTime(),this.getExitTime());
+    public int getBilledHours(LocalDateTime exitTime){
+        Duration duration = Duration.between(this.getEntryTime(),exitTime);
 
         long seconds = duration.getSeconds();
         seconds += 3599;

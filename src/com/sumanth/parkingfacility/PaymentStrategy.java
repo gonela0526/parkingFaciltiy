@@ -1,5 +1,5 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
 
-interface PaymentStrategy {
+public interface PaymentStrategy {
     boolean pay(double amount);
 }

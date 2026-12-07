@@ -1,4 +1,4 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
 
 import java.util.List;
 

@@ -1,4 +1,4 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
 
 public class CashPaymentService implements PaymentStrategy{
     @Override

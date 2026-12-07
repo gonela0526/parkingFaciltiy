@@ -1,37 +1,39 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 public class ParkingFacility {
    private final List<Floor> floors;
+   private final SpotAllocationStrategy allocationStrategy;
 
-   ParkingFacility(List<Floor> floors)
+   ParkingFacility(List<Floor> floors,SpotAllocationStrategy allocationStrategy)
    {
        this.floors = floors;
+       this.allocationStrategy = allocationStrategy;
    }
 
     public List<Floor> getFloors() {
         return new ArrayList<>(this.floors);
     }
 
+    public Floor getFloorByLevel(int floorLevel)
+    {
+       return  floors
+                .stream()
+                .filter(f -> f.getLevel() == floorLevel)
+                .findFirst().orElseThrow(() ->new NoSuchElementException("Floor is not found with level: "+floorLevel));
+
+    }
+
     public ParkingSpot getFreeSlot(Vehicle vehicle)
     {
+        Optional<ParkingSpot> parkingSpot = allocationStrategy.findSpot(new ArrayList<>(floors),vehicle);
 
-        List<Floor> floorList = this.getFloors();
-        floorList.sort(Comparator.comparingInt(Floor::getLevel));
-
-        for(Floor floor: floorList)
+        if(parkingSpot.isPresent())
         {
-            Optional<ParkingSpot> spot = floor.getFreeParkingSpot(vehicle);
-            if(spot.isPresent())
-            {
-                return spot.get();
-            }
+            return parkingSpot.get();
         }
 
-       throw new RuntimeException("No Parking slot found");
+        throw new ParkingFullException("Parking is full and unable to find the free slot");
     }
 }

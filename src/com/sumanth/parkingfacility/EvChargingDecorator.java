@@ -1,4 +1,6 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
+
+import java.time.LocalDateTime;
 
 public class EvChargingDecorator implements PricingStrategy{
     private final PricingStrategy wrappedStrategy;
@@ -9,8 +11,8 @@ public class EvChargingDecorator implements PricingStrategy{
     }
 
     @Override
-    public double calculatePrice(Ticket ticket) {
-        double basePrice = wrappedStrategy.calculatePrice(ticket);
+    public double calculatePrice(Ticket ticket, LocalDateTime exitTime) {
+        double basePrice = wrappedStrategy.calculatePrice(ticket,exitTime);
         return ticket.getVehicle().isChargingUsed()?basePrice+100.0:basePrice;
     }
 }

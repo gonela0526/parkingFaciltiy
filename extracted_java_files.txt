@@ -1,0 +1,937 @@
+
+
+====================================
+FILE: ParkingFacilityFactory.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class ParkingFacilityFactory {
+
+    public static ParkingFacility createFacility()
+    {
+        List<Floor> floors = new ArrayList<>();
+
+        floors.add(FloorFactory.createFloor(1,new FloorConfig(6,3,0)));
+        floors.add(FloorFactory.createFloor(2,new FloorConfig(3,8,2)));
+        floors.add(FloorFactory.createFloor(3,new FloorConfig(0,2,10)));
+
+        return new ParkingFacility(floors,new BalancedLoadStrategy());
+    }
+
+
+
+}
+
+
+====================================
+FILE: Bike.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.List;
+
+public class Bike extends  Vehicle{
+
+    Bike(String vehicleNumber)
+    {
+        super(vehicleNumber);
+    }
+
+    @Override
+    public List<ParkingSpotType> getAllowedSpotTypes() {
+        return List.of(ParkingSpotType.COMPACT,ParkingSpotType.LARGE);
+    }
+
+    @Override
+    public double getBaseFare() {
+        return 20.0;
+    }
+}
+
+
+====================================
+FILE: ParkingSpot.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public class ParkingSpot {
+   private final ParkingSpotType parkingSpotType;
+   private boolean isFilled;
+   private final String ID;
+   private Vehicle vehicle;
+   private final int floorLevel;
+
+
+   ParkingSpot(String ID,ParkingSpotType parkingSpotType,int floorLevel)
+   {
+       this.parkingSpotType = parkingSpotType;
+       this.isFilled = false;
+       this.ID = ID;
+       this.vehicle = null;
+       this.floorLevel = floorLevel;
+   }
+
+   public void park(Vehicle vehicle)
+   {
+       if(this.isFilled())
+       {
+           throw new IllegalStateException("The spot is already filled");
+       }
+
+       if(!vehicle.canFitIn(this.parkingSpotType))
+       {
+           throw new IllegalStateException("The Vehicle can not be fit into the Spot");
+       }
+       this.isFilled = true;
+       this.vehicle = vehicle;
+   }
+
+   public void vacate()
+   {
+       this.isFilled = false;
+       this.vehicle = null;
+   }
+
+    public boolean isFilled() {
+        return isFilled;
+    }
+
+    public String getID()
+    {
+        return this.ID;
+    }
+
+    public int getFloorLevel()
+    {
+        return this.floorLevel;
+    }
+
+    public ParkingSpotType getParkingSpotType() {
+        return parkingSpotType;
+    }
+
+    @Override
+    public String toString() {
+        return "ParkingSpot{" +
+                "parkingSpotType=" + parkingSpotType +
+                ", isFilled=" + isFilled +
+                ", ID='" + ID + '\'' +
+                ", vehicle=" + vehicle +
+                '}';
+    }
+}
+
+
+====================================
+FILE: BalancedLoadStrategy.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
+public class BalancedLoadStrategy implements SpotAllocationStrategy{
+    @Override
+    public Optional<ParkingSpot> findSpot(List<Floor> floors, Vehicle vehicle) {
+        floors.sort((a,b) ->
+                Long.compare(b.getAvailableParkingSpotCount(vehicle),a.getAvailableParkingSpotCount(vehicle)));
+        for(Floor floor: floors)
+        {
+            Optional<ParkingSpot> parkingSpot =  floor.getFreeParkingSpot(vehicle);
+            if(parkingSpot.isPresent())
+            {
+                return parkingSpot;
+            }
+        }
+        return Optional.empty();
+    }
+}
+
+
+====================================
+FILE: WeekendSurgeDecorator.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.DayOfWeek;
+import java.time.LocalDateTime;
+
+public class WeekendSurgeDecorator implements PricingStrategy{
+    private final PricingStrategy wrappedStrategy;
+
+
+    WeekendSurgeDecorator(PricingStrategy pricingStrategy)
+    {
+        this.wrappedStrategy = pricingStrategy;
+    }
+
+    @Override
+    public double calculatePrice(Ticket ticket, LocalDateTime exitTime) {
+        double basePrice = this.wrappedStrategy.calculatePrice(ticket, exitTime);
+        return isWeekend(ticket)?basePrice*1.5:basePrice;
+    }
+
+    private boolean isWeekend(Ticket ticket)
+    {
+        return ticket.getEntryTime().getDayOfWeek().equals(DayOfWeek.SATURDAY) || ticket.getEntryTime().getDayOfWeek().equals(DayOfWeek.SUNDAY);
+    }
+}
+
+
+====================================
+FILE: ParkingSpotType.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public enum ParkingSpotType {
+    COMPACT,
+    LARGE,
+    ELECTRIC
+}
+
+
+====================================
+FILE: CashPaymentService.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public class CashPaymentService implements PaymentStrategy{
+    @Override
+    public boolean pay(double amount) {
+        System.out.println("Paid through the Cash Payment successfully with the amount: "+amount);
+        return true;
+    }
+}
+
+
+====================================
+FILE: SpotAllocationStrategy.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface SpotAllocationStrategy {
+    Optional<ParkingSpot> findSpot(List<Floor> floors, Vehicle vehicle);
+}
+
+
+====================================
+FILE: FloorFactory.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public class FloorFactory {
+
+    public static Floor createFloor(int floorLevel, FloorConfig floorConfig)
+    {
+        Floor floor =  new Floor(floorLevel,addSpots(floorLevel,floorConfig));
+        floor.registerObserver(new DisplayBoard());
+        return floor;
+    }
+
+
+    public static List<ParkingSpot> addSpots(int floorLevel, FloorConfig floorConfig)
+    {
+        int compactCount = floorConfig.getCompactCount();
+        int electricCount = floorConfig.getElectricCount();
+        int largeCount = floorConfig.getLargeCount();
+
+        List<ParkingSpot> parkingSpotList = new ArrayList<>();
+        createParkingSpot(parkingSpotList,compactCount,ParkingSpotType.COMPACT,floorLevel);
+        createParkingSpot(parkingSpotList,electricCount,ParkingSpotType.ELECTRIC,floorLevel);
+        createParkingSpot(parkingSpotList,largeCount,ParkingSpotType.LARGE,floorLevel);
+        return parkingSpotList;
+    }
+
+    public static void createParkingSpot(List<ParkingSpot> parkingSpotList,int count, ParkingSpotType parkingSpotType, int floorLevel)
+    {
+        for(int i=1;i<=count;i++)
+        {
+            String ID = "F-"+floorLevel+parkingSpotType+"-"+i;
+            parkingSpotList.add(new ParkingSpot(ID,parkingSpotType,floorLevel));
+        }
+    }
+
+}
+
+
+====================================
+FILE: DisplayBoard.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.Map;
+
+public class DisplayBoard implements FloorObserver{
+    @Override
+    public void onSpotStatusChanged(int floorLevel, Map<ParkingSpotType, Long> availableCounts) {
+        System.out.println("Logs from Dashboard start");
+        System.out.println("For the Floor Level: "+floorLevel);
+
+        for(ParkingSpotType spot :availableCounts.keySet())
+        {
+            System.out.println("The "+spot+" type has "+availableCounts.get(spot)+" spots");
+        }
+
+        System.out.println("Dashboard logs ended");
+        System.out.println("********************");
+    }
+}
+
+
+====================================
+FILE: UPIPaymentService.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public class UPIPaymentService implements PaymentStrategy{
+
+    @Override
+    public boolean pay(double amount) {
+        System.out.println("Paid through the UPI Payment successfully with the amount: "+amount);
+        return true;
+    }
+}
+
+
+====================================
+FILE: PaymentStrategy.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public interface PaymentStrategy {
+    boolean pay(double amount);
+}
+
+
+====================================
+FILE: FloorConfig.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public class FloorConfig {
+    private final int compactCount;
+    private final int largeCount;
+    private final int electricCount;
+
+    FloorConfig(int compactCount, int largeCount, int electricCount)
+    {
+        this.compactCount = compactCount;
+        this.largeCount = largeCount;
+        this.electricCount = electricCount;
+    }
+
+    public int getCompactCount()
+    {
+        return this.compactCount;
+    }
+
+    public int getLargeCount()
+    {
+        return this.largeCount;
+    }
+
+    public int getElectricCount()
+    {
+        return this.electricCount;
+    }
+
+
+}
+
+
+====================================
+FILE: LowestFloorFirstStrategy.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
+public class LowestFloorFirstStrategy implements SpotAllocationStrategy{
+
+    @Override
+    public Optional<ParkingSpot> findSpot(List<Floor> floors, Vehicle vehicle) {
+        floors.sort(Comparator.comparingInt(Floor::getLevel));
+        for(Floor floor: floors)
+        {
+            Optional<ParkingSpot> parkingSpot =  floor.getFreeParkingSpot(vehicle);
+            if(parkingSpot.isPresent())
+            {
+                return parkingSpot;
+            }
+        }
+        return Optional.empty();
+    }
+}
+
+
+====================================
+FILE: ParkingFacility.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.*;
+
+public class ParkingFacility {
+   private final List<Floor> floors;
+   private final SpotAllocationStrategy allocationStrategy;
+
+   ParkingFacility(List<Floor> floors,SpotAllocationStrategy allocationStrategy)
+   {
+       this.floors = floors;
+       this.allocationStrategy = allocationStrategy;
+   }
+
+    public List<Floor> getFloors() {
+        return new ArrayList<>(this.floors);
+    }
+
+    public Floor getFloorByLevel(int floorLevel)
+    {
+       return  floors
+                .stream()
+                .filter(f -> f.getLevel() == floorLevel)
+                .findFirst().orElseThrow(() ->new NoSuchElementException("Floor is not found with level: "+floorLevel));
+
+    }
+
+    public ParkingSpot getFreeSlot(Vehicle vehicle)
+    {
+        Optional<ParkingSpot> parkingSpot = allocationStrategy.findSpot(new ArrayList<>(floors),vehicle);
+
+        if(parkingSpot.isPresent())
+        {
+            return parkingSpot.get();
+        }
+
+        throw new ParkingFullException("Parking is full and unable to find the free slot");
+    }
+}
+
+
+====================================
+FILE: FloorObserver.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.Map;
+
+public interface FloorObserver {
+    void onSpotStatusChanged(int floorLevel,Map<ParkingSpotType,Long> availableCounts );
+}
+
+
+====================================
+FILE: SUV.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.List;
+
+public class SUV extends Vehicle{
+    SUV(String vehicleNumber) {
+        super(vehicleNumber);
+    }
+
+    @Override
+    public List<ParkingSpotType> getAllowedSpotTypes() {
+        return List.of(ParkingSpotType.LARGE);
+    }
+
+    @Override
+    public double getBaseFare() {
+        return 50.0;
+    }
+}
+
+
+====================================
+FILE: PaymentFailedException.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public class PaymentFailedException extends Exception{
+    public PaymentFailedException(String message)
+    {
+        super(message);
+    }
+}
+
+
+====================================
+FILE: Main.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+public class Main {
+    static void main() {
+
+        Main main1 = new Main();
+        try{
+            main1.func();
+        }catch (PaymentFailedException e)
+        {
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+    public void func() throws PaymentFailedException
+    {
+        ParkingFacility pf = ParkingFacilityFactory.createFacility();
+
+
+//        Vehicle v2 = new Vehicle("ID124",VehicleType.LARGE);
+//        Vehicle v3 = new Vehicle("ID125",VehicleType.COMPACT);
+
+
+        PricingStrategy pricing = new EvChargingDecorator(
+                new WeekendSurgeDecorator(
+                        new BasePricingStrategy()
+                ));
+        ParkingFacilityService service = new ParkingFacilityService(pf,pricing);
+
+        Vehicle v1 = new Bike("ID124");
+        Ticket ticket = service.parkVehicle(v1,LocalDateTime.now().minusHours(5));
+        PaymentStrategy payment = new CardPaymentService();
+
+
+
+
+
+        Vehicle v2 = new EV("ID125",true);
+        Ticket ticket2 = service.parkVehicle(v2,LocalDateTime.now().minusHours(4));
+        PaymentStrategy payment2 = new CashPaymentService();
+
+
+//        for(Floor floor: floors)
+//        {
+//            System.out.println("Floor: "+ floor.getLevel());
+//            Map<ParkingSpotType,Long> parkingSpotMap =  floor.displayBoard();
+//            for(ParkingSpotType spotType: parkingSpotMap.keySet())
+//            {
+//                System.out.println("Spot Type: "+spotType+ " count: "+parkingSpotMap.get(spotType));
+//            }
+//        }
+
+
+        service.exitVehicle(ticket,LocalDateTime.now().plusHours(2),payment);
+        service.exitVehicle(ticket2,LocalDateTime.now().plusHours(1),payment2);
+
+
+    }
+}
+
+
+====================================
+FILE: EV.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.List;
+
+public class EV extends Vehicle{
+    private final boolean wantsCharging;
+    public EV(String vehicleNumber, boolean wantsCharging) {
+        super(vehicleNumber);
+        this.wantsCharging = wantsCharging;
+    }
+
+    @Override
+    public List<ParkingSpotType> getAllowedSpotTypes() {
+        return List.of(ParkingSpotType.ELECTRIC);
+    }
+
+    @Override
+    public double getBaseFare() {
+        return 60.0;
+    }
+
+    @Override
+    public boolean isChargingUsed()
+    {
+        return this.wantsCharging;
+    }
+}
+
+
+====================================
+FILE: Ticket.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+
+public class Ticket {
+
+    private final Vehicle vehicle;
+    private final LocalDateTime entryTime;
+    private LocalDateTime exitTime;
+    private final ParkingSpot parkingSpot;
+    private double fare;
+
+    Ticket(Vehicle vehicle, ParkingSpot parkingSpot, LocalDateTime entryTime)
+    {
+        this.vehicle = vehicle;
+        this.entryTime = entryTime;
+        this.parkingSpot = parkingSpot;
+        System.out.println("Ticket created successfully with Vehicle ID: "+ vehicle.getVehicleNumber()+
+                " in the parking spot  "+parkingSpot.toString()+ " at the entry time: "+entryTime.toString());
+    }
+
+    public void markExit( LocalDateTime exitTime)
+    {
+        if(this.exitTime != null)
+        {
+            throw new IllegalStateException("Ticket is already expired");
+        }
+        if(exitTime.isBefore(this.entryTime))
+        {
+            throw new IllegalStateException("Exit Time should not before the entry time");
+        }
+        this.exitTime = exitTime;
+    }
+
+    public Vehicle getVehicle() {
+        return vehicle;
+    }
+
+    public LocalDateTime getEntryTime() {
+        return entryTime;
+    }
+
+    public LocalDateTime getExitTime() {
+        return exitTime;
+    }
+
+    public int getBilledHours(LocalDateTime exitTime){
+        Duration duration = Duration.between(this.getEntryTime(),exitTime);
+
+        long seconds = duration.getSeconds();
+        seconds += 3599;
+        return Math.max(1,(int)(seconds/3600));
+    }
+
+    public ParkingSpot getParkingSpot(){
+        return this.parkingSpot;
+    }
+
+    public void setFare(double fare)
+    {
+        this.fare = fare;
+    }
+
+    public double getFare()
+    {
+        return this.fare;
+    }
+}
+
+
+====================================
+FILE: CardPaymentService.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public class CardPaymentService implements PaymentStrategy {
+    @Override
+    public boolean pay(double amount) {
+        System.out.println("Paid through the Card Payment successfully with the amount: "+amount);
+        return true;
+    }
+}
+
+
+====================================
+FILE: EvChargingDecorator.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.LocalDateTime;
+
+public class EvChargingDecorator implements PricingStrategy{
+    private final PricingStrategy wrappedStrategy;
+
+    EvChargingDecorator(PricingStrategy pricingStrategy)
+    {
+        this.wrappedStrategy = pricingStrategy;
+    }
+
+    @Override
+    public double calculatePrice(Ticket ticket, LocalDateTime exitTime) {
+        double basePrice = wrappedStrategy.calculatePrice(ticket,exitTime);
+        return ticket.getVehicle().isChargingUsed()?basePrice+100.0:basePrice;
+    }
+}
+
+
+====================================
+FILE: Vehicle.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.List;
+
+public abstract class Vehicle {
+    private final String vehicleNumber;
+
+    public Vehicle(String vehicleNumber)
+    {
+        this.vehicleNumber = vehicleNumber;
+    }
+
+    public boolean canFitIn(ParkingSpotType parkingSpotType)
+    {
+        List<ParkingSpotType> parkingSpotTypes = this.getAllowedSpotTypes();
+        return parkingSpotTypes.contains(parkingSpotType);
+    }
+
+    public abstract List<ParkingSpotType> getAllowedSpotTypes();
+
+    public abstract double getBaseFare();
+
+    public boolean isChargingUsed(){
+        return false;
+    }
+
+    public String getVehicleNumber() {
+        return this.vehicleNumber;
+    }
+}
+
+
+====================================
+FILE: ParkingFacilityService.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+
+public class ParkingFacilityService{
+
+    private final ParkingFacility parkingFacility;
+    private final PricingStrategy pricingStrategy;
+
+    ParkingFacilityService(ParkingFacility parkingFacility, PricingStrategy pricingStrategy)
+    {
+        this.parkingFacility = parkingFacility;
+        this.pricingStrategy = pricingStrategy;
+    }
+
+    public Ticket parkVehicle(Vehicle vehicle, LocalDateTime entryTime)
+    {
+        ParkingSpot parkingSpot = parkingFacility.getFreeSlot(vehicle);
+        Floor floor = parkingFacility.getFloorByLevel(parkingSpot.getFloorLevel());
+        floor.park(parkingSpot,vehicle);
+        return new Ticket(vehicle,parkingSpot,entryTime);
+    }
+
+    public void exitVehicle(Ticket ticket, LocalDateTime exitTime, PaymentStrategy paymentStrategy) throws PaymentFailedException {
+
+        double fare = pricingStrategy.calculatePrice(ticket,exitTime);
+        boolean isPaid = paymentStrategy.pay(fare);
+        if(isPaid)
+        {
+            ticket.setFare(fare);
+            ticket.markExit(exitTime);
+            Floor floor = parkingFacility.getFloorByLevel(ticket.getParkingSpot().getFloorLevel());
+            floor.vacate(ticket.getParkingSpot());
+        }else{
+            throw new PaymentFailedException("Payment is not completed");
+        }
+
+
+        System.out.println("For the Vehicle: "+ticket.getVehicle().getVehicleNumber()+" the fare is: "+fare);
+    }
+
+
+}
+
+
+====================================
+FILE: Floor.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+public class Floor {
+
+    private final List<ParkingSpot> parkingSpots;
+    private final int level;
+    private final List<FloorObserver> observers = new ArrayList<>();
+
+    Floor(int level, List<ParkingSpot> parkingSpots)
+    {
+        this.level = level;
+        this.parkingSpots = parkingSpots;
+    }
+
+    public Optional<ParkingSpot> getFreeParkingSpot(Vehicle vehicle)
+    {
+        List<ParkingSpotType> allowedSpotTypes = vehicle.getAllowedSpotTypes();
+        for(ParkingSpotType spotType: allowedSpotTypes)
+        {
+            Optional<ParkingSpot> returnedSpot =  this.parkingSpots.stream().filter(a->a.getParkingSpotType()==spotType && !a.isFilled())
+                    .findFirst();
+
+            if(returnedSpot.isPresent())
+            {
+                return returnedSpot;
+            }
+        }
+        return Optional.empty();
+    }
+
+    public long getAvailableParkingSpotCount(Vehicle vehicle)
+    {
+        return parkingSpots
+                .stream()
+                .filter(a->!a.isFilled()&& vehicle.getAllowedSpotTypes().contains(a.getParkingSpotType()))
+                .count();
+    }
+
+    public List<ParkingSpot> getParkingSpots()
+    {
+        return new ArrayList<>(this.parkingSpots);
+    }
+
+    public int getLevel()
+    {
+        return this.level;
+    }
+
+    public Map<ParkingSpotType,Long> displayBoard()
+    {
+        return parkingSpots.stream().filter(a->!a.isFilled())
+                .collect(Collectors.groupingBy(ParkingSpot::getParkingSpotType,Collectors.counting()));
+    }
+
+    public void registerObserver(FloorObserver observer)
+    {
+        observers.add(observer);
+    }
+
+    private void notifyObservers()
+    {
+        for(FloorObserver observer: observers)
+        {
+            observer.onSpotStatusChanged(getLevel(),displayBoard());
+        }
+    }
+
+    public void park(ParkingSpot spot,Vehicle vehicle)
+    {
+       spot.park(vehicle);
+       notifyObservers();
+    }
+
+    public void vacate(ParkingSpot spot)
+    {
+        spot.vacate();
+        notifyObservers();
+    }
+
+    @Override
+    public String toString() {
+        return "Floor{" +
+                "parkingSpots=" + parkingSpots +
+                ", level=" + level +
+                '}';
+    }
+
+}
+
+
+====================================
+FILE: BasePricingStrategy.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.LocalDateTime;
+
+public class BasePricingStrategy implements PricingStrategy{
+    @Override
+    public double calculatePrice(Ticket ticket, LocalDateTime exitTime) {
+        return ticket.getBilledHours(exitTime)*ticket.getVehicle().getBaseFare();
+    }
+}
+
+
+====================================
+FILE: ParkingFullException.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+public class ParkingFullException extends RuntimeException {
+    public ParkingFullException(String message) {
+        super(message);
+    }
+}
+
+
+====================================
+FILE: PricingStrategy.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+
+public interface PricingStrategy {
+     double calculatePrice(Ticket ticket, LocalDateTime exitTime);
+}

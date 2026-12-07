@@ -1,18 +1,20 @@
-package lld.parkingfacility;
+package com.sumanth.parkingfacility;
 
 public class ParkingSpot {
    private final ParkingSpotType parkingSpotType;
    private boolean isFilled;
    private final String ID;
    private Vehicle vehicle;
+   private final int floorLevel;
 
 
-   ParkingSpot(String ID,ParkingSpotType parkingSpotType)
+   ParkingSpot(String ID,ParkingSpotType parkingSpotType,int floorLevel)
    {
        this.parkingSpotType = parkingSpotType;
        this.isFilled = false;
        this.ID = ID;
        this.vehicle = null;
+       this.floorLevel = floorLevel;
    }
 
    public void park(Vehicle vehicle)
@@ -43,6 +45,11 @@ public class ParkingSpot {
     public String getID()
     {
         return this.ID;
+    }
+
+    public int getFloorLevel()
+    {
+        return this.floorLevel;
     }
 
     public ParkingSpotType getParkingSpotType() {
