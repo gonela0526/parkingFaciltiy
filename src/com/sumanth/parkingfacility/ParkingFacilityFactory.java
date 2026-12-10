@@ -9,9 +9,9 @@ public class ParkingFacilityFactory {
     {
         List<Floor> floors = new ArrayList<>();
 
-        floors.add(FloorFactory.createFloor(1,new FloorConfig(6,3,0)));
-        floors.add(FloorFactory.createFloor(2,new FloorConfig(3,8,2)));
-        floors.add(FloorFactory.createFloor(3,new FloorConfig(0,2,10)));
+        floors.add(FloorFactory.createFloor(1,new FloorConfig(3,1,0)));
+        floors.add(FloorFactory.createFloor(2,new FloorConfig(0,2,2)));
+        floors.add(FloorFactory.createFloor(3,new FloorConfig(0,0,5)));
 
         return new ParkingFacility(floors,new BalancedLoadStrategy());
     }

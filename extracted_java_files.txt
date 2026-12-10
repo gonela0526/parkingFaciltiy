@@ -15,9 +15,9 @@ public class ParkingFacilityFactory {
     {
         List<Floor> floors = new ArrayList<>();
 
-        floors.add(FloorFactory.createFloor(1,new FloorConfig(6,3,0)));
-        floors.add(FloorFactory.createFloor(2,new FloorConfig(3,8,2)));
-        floors.add(FloorFactory.createFloor(3,new FloorConfig(0,2,10)));
+        floors.add(FloorFactory.createFloor(1,new FloorConfig(3,1,0)));
+        floors.add(FloorFactory.createFloor(2,new FloorConfig(0,2,2)));
+        floors.add(FloorFactory.createFloor(3,new FloorConfig(0,0,5)));
 
         return new ParkingFacility(floors,new BalancedLoadStrategy());
     }
@@ -62,7 +62,7 @@ package com.sumanth.parkingfacility;
 
 public class ParkingSpot {
    private final ParkingSpotType parkingSpotType;
-   private boolean isFilled;
+   private volatile boolean isFilled;
    private final String ID;
    private Vehicle vehicle;
    private final int floorLevel;
@@ -134,18 +134,23 @@ FILE: BalancedLoadStrategy.java
 
 package com.sumanth.parkingfacility;
 
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 public class BalancedLoadStrategy implements SpotAllocationStrategy{
     @Override
-    public Optional<ParkingSpot> findSpot(List<Floor> floors, Vehicle vehicle) {
-        floors.sort((a,b) ->
-                Long.compare(b.getAvailableParkingSpotCount(vehicle),a.getAvailableParkingSpotCount(vehicle)));
+    public Optional<ParkingSpot> allocateSpot(List<Floor> floors, Vehicle vehicle) {
+        Map<Floor, Long> availableSpotCountMap = new HashMap<>();
         for(Floor floor: floors)
         {
-            Optional<ParkingSpot> parkingSpot =  floor.getFreeParkingSpot(vehicle);
+            availableSpotCountMap.put(floor,floor.getAvailableParkingSpotCount(vehicle));
+        }
+
+        floors.sort((a,b) ->
+                Long.compare(availableSpotCountMap.get(b),availableSpotCountMap.get(a)));
+
+        for(Floor floor: floors)
+        {
+            Optional<ParkingSpot> parkingSpot =  floor.tryPark(vehicle);
             if(parkingSpot.isPresent())
             {
                 return parkingSpot;
@@ -153,6 +158,35 @@ public class BalancedLoadStrategy implements SpotAllocationStrategy{
         }
         return Optional.empty();
     }
+}
+
+
+====================================
+FILE: EntryGate.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.LocalDateTime;
+
+public class EntryGate {
+    private final String gateId;
+    private final ParkingFacilityService service;
+
+
+    EntryGate(String gateId, ParkingFacilityService service)
+    {
+        this.gateId = gateId;
+        this.service = service;
+    }
+
+    public Ticket processEntry(Vehicle vehicle, LocalDateTime entryTime)
+    {
+        System.out.println("Vehicle is entering into the Gate :"+this.gateId+" in the thread "+Thread.currentThread().getName());
+        return service.parkVehicle(vehicle,entryTime);
+    }
+
+
 }
 
 
@@ -225,7 +259,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface SpotAllocationStrategy {
-    Optional<ParkingSpot> findSpot(List<Floor> floors, Vehicle vehicle);
+    Optional<ParkingSpot> allocateSpot(List<Floor> floors, Vehicle vehicle);
 }
 
 
@@ -288,9 +322,10 @@ public class DisplayBoard implements FloorObserver{
         System.out.println("Logs from Dashboard start");
         System.out.println("For the Floor Level: "+floorLevel);
 
-        for(ParkingSpotType spot :availableCounts.keySet())
+
+        for(ParkingSpotType spotType :ParkingSpotType.values())
         {
-            System.out.println("The "+spot+" type has "+availableCounts.get(spot)+" spots");
+            System.out.println("The "+spotType+" type has "+availableCounts.getOrDefault(spotType,0L)+" spots");
         }
 
         System.out.println("Dashboard logs ended");
@@ -376,11 +411,11 @@ import java.util.Optional;
 public class LowestFloorFirstStrategy implements SpotAllocationStrategy{
 
     @Override
-    public Optional<ParkingSpot> findSpot(List<Floor> floors, Vehicle vehicle) {
+    public Optional<ParkingSpot> allocateSpot(List<Floor> floors, Vehicle vehicle) {
         floors.sort(Comparator.comparingInt(Floor::getLevel));
         for(Floor floor: floors)
         {
-            Optional<ParkingSpot> parkingSpot =  floor.getFreeParkingSpot(vehicle);
+            Optional<ParkingSpot> parkingSpot =  floor.tryPark(vehicle);
             if(parkingSpot.isPresent())
             {
                 return parkingSpot;
@@ -424,7 +459,7 @@ public class ParkingFacility {
 
     public ParkingSpot getFreeSlot(Vehicle vehicle)
     {
-        Optional<ParkingSpot> parkingSpot = allocationStrategy.findSpot(new ArrayList<>(floors),vehicle);
+        Optional<ParkingSpot> parkingSpot = allocationStrategy.allocateSpot(new ArrayList<>(floors),vehicle);
 
         if(parkingSpot.isPresent())
         {
@@ -494,15 +529,16 @@ FILE: Main.java
 
 package com.sumanth.parkingfacility;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.*;
+import java.util.stream.Collectors;
+
 
 public class Main {
-    static void main() {
+    public static void main() {
 
         Main main1 = new Main();
         try{
@@ -510,51 +546,122 @@ public class Main {
         }catch (PaymentFailedException e)
         {
             System.out.println(e.getMessage());
+        }catch (InterruptedException e)
+        {
+            System.out.println("Interruped exception: "+e.getMessage());
         }
+
 
     }
 
-    public void func() throws PaymentFailedException
+    public void func() throws PaymentFailedException,InterruptedException
     {
         ParkingFacility pf = ParkingFacilityFactory.createFacility();
-
-
-//        Vehicle v2 = new Vehicle("ID124",VehicleType.LARGE);
-//        Vehicle v3 = new Vehicle("ID125",VehicleType.COMPACT);
-
 
         PricingStrategy pricing = new EvChargingDecorator(
                 new WeekendSurgeDecorator(
                         new BasePricingStrategy()
                 ));
+
         ParkingFacilityService service = new ParkingFacilityService(pf,pricing);
 
-        Vehicle v1 = new Bike("ID124");
-        Ticket ticket = service.parkVehicle(v1,LocalDateTime.now().minusHours(5));
-        PaymentStrategy payment = new CardPaymentService();
+
+        List<EntryGate> entryGates = new ArrayList<>();
+        entryGates.add(new EntryGate("ENTRY-1",service));
+        entryGates.add(new EntryGate("ENTRY-2",service));
+        entryGates.add(new EntryGate("ENTRY-3",service));
+
+        List<ExitGate> exitGates = new ArrayList<>();
+        exitGates.add(new ExitGate("EXIT-1",service));
+        exitGates.add(new ExitGate("EXIT-2",service));
+
+        ConcurrentLinkedQueue<Ticket> activeTickets = new ConcurrentLinkedQueue<>();
+
+        List<Vehicle> vehicles = new ArrayList<>();
+        for(int i=0;i<20;i++)
+        {
+            if(i%3 == 0)
+            {
+                vehicles.add(new Bike("ID0"+i));
+            }else if(i%3 ==1)
+            {
+                vehicles.add(new SUV("ID0"+i));
+            }else if(i%3 ==2)
+            {
+                vehicles.add(new EV("ID0"+i,true));
+            }
+        }
+
+        CountDownLatch startSignal = new CountDownLatch(1);
+        CountDownLatch entriesDone = new CountDownLatch(vehicles.size());
+
+        ExecutorService executors = Executors.newFixedThreadPool(5);
+
+        for(int i=0;i< vehicles.size();i++)
+        {
+            final Vehicle vehicle = vehicles.get(i);
+            final EntryGate entryGate = entryGates.get(i% entryGates.size());
+
+            executors.submit(() ->{
+                try {
+                    startSignal.await();
+                    Ticket ticket = entryGate.processEntry(vehicle,LocalDateTime.now().minusHours(2));
+                    activeTickets.add(ticket);
+                }catch (ParkingFullException e)
+                {
+                    System.out.println("[" + Thread.currentThread().getName() + "] FULL for " + vehicle.getVehicleNumber());
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }finally {
+                    entriesDone.countDown();
+                }
+
+            });
+        }
+
+        startSignal.countDown();
+        entriesDone.await();
 
 
+        Set<String> uniqueSpots = activeTickets.stream()
+                .map(a->a.getParkingSpot().getID())
+                .collect(Collectors.toSet());
+
+        if(uniqueSpots.size() == activeTickets.size())
+        {
+            System.out.println("Zero Double bookings");
+        }else{
+            System.out.println(activeTickets.size()-uniqueSpots.size()+" double bookings");
+        }
 
 
+        CountDownLatch exitsDone = new CountDownLatch(activeTickets.size());
 
-        Vehicle v2 = new EV("ID125",true);
-        Ticket ticket2 = service.parkVehicle(v2,LocalDateTime.now().minusHours(4));
-        PaymentStrategy payment2 = new CashPaymentService();
+        int i =0;
+        for (Ticket ticket: activeTickets)
+        {
+            final ExitGate exitGate = exitGates.get(i%exitGates.size());
+            executors.submit(() ->{
+                try{
+                    exitGate.processExit(ticket,LocalDateTime.now().plusHours(3),new CardPaymentService());
 
+                } catch (PaymentFailedException e) {
+                    System.out.println("[" + Thread.currentThread().getName() + "] payment failed for " + ticket.getVehicle().getVehicleNumber());
+                } finally {
+                    exitsDone.countDown();
+                }
+            });
 
-//        for(Floor floor: floors)
-//        {
-//            System.out.println("Floor: "+ floor.getLevel());
-//            Map<ParkingSpotType,Long> parkingSpotMap =  floor.displayBoard();
-//            for(ParkingSpotType spotType: parkingSpotMap.keySet())
-//            {
-//                System.out.println("Spot Type: "+spotType+ " count: "+parkingSpotMap.get(spotType));
-//            }
-//        }
+           i++;
+        }
 
+        exitsDone.await();
+        executors.shutdown();
+        executors.awaitTermination(5,TimeUnit.SECONDS);
 
-        service.exitVehicle(ticket,LocalDateTime.now().plusHours(2),payment);
-        service.exitVehicle(ticket2,LocalDateTime.now().plusHours(1),payment2);
+        System.out.println("Total revenue: "+service.getTotalRevenue());
+
 
 
     }
@@ -616,8 +723,6 @@ public class Ticket {
         this.vehicle = vehicle;
         this.entryTime = entryTime;
         this.parkingSpot = parkingSpot;
-        System.out.println("Ticket created successfully with Vehicle ID: "+ vehicle.getVehicleNumber()+
-                " in the parking spot  "+parkingSpot.toString()+ " at the entry time: "+entryTime.toString());
     }
 
     public void markExit( LocalDateTime exitTime)
@@ -709,6 +814,30 @@ public class EvChargingDecorator implements PricingStrategy{
 
 
 ====================================
+FILE: ExitGate.java
+====================================
+
+package com.sumanth.parkingfacility;
+
+import java.time.LocalDateTime;
+
+public class ExitGate {
+    private final String gateId;
+    private final ParkingFacilityService service;
+
+    public ExitGate(String gateId, ParkingFacilityService service) {
+        this.gateId = gateId;
+        this.service = service;
+    }
+
+    public void processExit(Ticket ticket, LocalDateTime exitTime, PaymentStrategy paymentStrategy) throws PaymentFailedException {
+        System.out.println("Vehicle exiting in the Gate :"+gateId+" with the Thread: "+Thread.currentThread().getName());
+        service.exitVehicle(ticket,exitTime,paymentStrategy);
+    }
+}
+
+
+====================================
 FILE: Vehicle.java
 ====================================
 
@@ -750,13 +879,14 @@ FILE: ParkingFacilityService.java
 
 package com.sumanth.parkingfacility;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.concurrent.atomic.DoubleAdder;
 
 public class ParkingFacilityService{
 
     private final ParkingFacility parkingFacility;
     private final PricingStrategy pricingStrategy;
+    private final DoubleAdder totalRevenue = new DoubleAdder();
 
     ParkingFacilityService(ParkingFacility parkingFacility, PricingStrategy pricingStrategy)
     {
@@ -767,9 +897,12 @@ public class ParkingFacilityService{
     public Ticket parkVehicle(Vehicle vehicle, LocalDateTime entryTime)
     {
         ParkingSpot parkingSpot = parkingFacility.getFreeSlot(vehicle);
-        Floor floor = parkingFacility.getFloorByLevel(parkingSpot.getFloorLevel());
-        floor.park(parkingSpot,vehicle);
-        return new Ticket(vehicle,parkingSpot,entryTime);
+        Ticket ticket = new Ticket(vehicle,parkingSpot,entryTime);
+
+        System.out.println("Ticket created successfully with Vehicle ID: "+ vehicle.getVehicleNumber()+
+                " in the parking spot  "+ parkingSpot + " at the entry time: "+entryTime.toString());
+
+        return ticket;
     }
 
     public void exitVehicle(Ticket ticket, LocalDateTime exitTime, PaymentStrategy paymentStrategy) throws PaymentFailedException {
@@ -778,6 +911,7 @@ public class ParkingFacilityService{
         boolean isPaid = paymentStrategy.pay(fare);
         if(isPaid)
         {
+            totalRevenue.add(fare);
             ticket.setFare(fare);
             ticket.markExit(exitTime);
             Floor floor = parkingFacility.getFloorByLevel(ticket.getParkingSpot().getFloorLevel());
@@ -788,6 +922,11 @@ public class ParkingFacilityService{
 
 
         System.out.println("For the Vehicle: "+ticket.getVehicle().getVehicleNumber()+" the fare is: "+fare);
+    }
+
+    public double getTotalRevenue()
+    {
+        return totalRevenue.sum();
     }
 
 
@@ -804,6 +943,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 public class Floor {
@@ -811,6 +951,7 @@ public class Floor {
     private final List<ParkingSpot> parkingSpots;
     private final int level;
     private final List<FloorObserver> observers = new ArrayList<>();
+    private final ReentrantLock lock = new ReentrantLock();
 
     Floor(int level, List<ParkingSpot> parkingSpots)
     {
@@ -818,21 +959,31 @@ public class Floor {
         this.parkingSpots = parkingSpots;
     }
 
-    public Optional<ParkingSpot> getFreeParkingSpot(Vehicle vehicle)
-    {
-        List<ParkingSpotType> allowedSpotTypes = vehicle.getAllowedSpotTypes();
-        for(ParkingSpotType spotType: allowedSpotTypes)
-        {
-            Optional<ParkingSpot> returnedSpot =  this.parkingSpots.stream().filter(a->a.getParkingSpotType()==spotType && !a.isFilled())
-                    .findFirst();
 
-            if(returnedSpot.isPresent())
+    public Optional<ParkingSpot> tryPark(Vehicle vehicle)
+    {
+        lock.lock();
+        try {
+            List<ParkingSpotType> allowedSpotTypes = vehicle.getAllowedSpotTypes();
+            for(ParkingSpotType spotType: allowedSpotTypes)
             {
-                return returnedSpot;
+                Optional<ParkingSpot> returnedSpot =  this.parkingSpots.stream().filter(a->a.getParkingSpotType()==spotType && !a.isFilled())
+                        .findFirst();
+
+                if(returnedSpot.isPresent())
+                {
+                    returnedSpot.get().park(vehicle);
+                    notifyObservers();
+                    return  returnedSpot;
+                }
             }
+        }
+        finally {
+            lock.unlock();
         }
         return Optional.empty();
     }
+
 
     public long getAvailableParkingSpotCount(Vehicle vehicle)
     {
@@ -871,16 +1022,16 @@ public class Floor {
         }
     }
 
-    public void park(ParkingSpot spot,Vehicle vehicle)
-    {
-       spot.park(vehicle);
-       notifyObservers();
-    }
-
     public void vacate(ParkingSpot spot)
     {
-        spot.vacate();
-        notifyObservers();
+        lock.lock();
+        try{
+            spot.vacate();
+            notifyObservers();
+        }finally {
+            lock.unlock();
+        }
+
     }
 
     @Override

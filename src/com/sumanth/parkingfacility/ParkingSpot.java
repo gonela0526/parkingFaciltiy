@@ -2,7 +2,7 @@ package com.sumanth.parkingfacility;
 
 public class ParkingSpot {
    private final ParkingSpotType parkingSpotType;
-   private boolean isFilled;
+   private volatile boolean isFilled;
    private final String ID;
    private Vehicle vehicle;
    private final int floorLevel;

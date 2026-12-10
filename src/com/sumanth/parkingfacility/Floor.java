@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 public class Floor {
@@ -11,6 +12,7 @@ public class Floor {
     private final List<ParkingSpot> parkingSpots;
     private final int level;
     private final List<FloorObserver> observers = new ArrayList<>();
+    private final ReentrantLock lock = new ReentrantLock();
 
     Floor(int level, List<ParkingSpot> parkingSpots)
     {
@@ -18,21 +20,31 @@ public class Floor {
         this.parkingSpots = parkingSpots;
     }
 
-    public Optional<ParkingSpot> getFreeParkingSpot(Vehicle vehicle)
-    {
-        List<ParkingSpotType> allowedSpotTypes = vehicle.getAllowedSpotTypes();
-        for(ParkingSpotType spotType: allowedSpotTypes)
-        {
-            Optional<ParkingSpot> returnedSpot =  this.parkingSpots.stream().filter(a->a.getParkingSpotType()==spotType && !a.isFilled())
-                    .findFirst();
 
-            if(returnedSpot.isPresent())
+    public Optional<ParkingSpot> tryPark(Vehicle vehicle)
+    {
+        lock.lock();
+        try {
+            List<ParkingSpotType> allowedSpotTypes = vehicle.getAllowedSpotTypes();
+            for(ParkingSpotType spotType: allowedSpotTypes)
             {
-                return returnedSpot;
+                Optional<ParkingSpot> returnedSpot =  this.parkingSpots.stream().filter(a->a.getParkingSpotType()==spotType && !a.isFilled())
+                        .findFirst();
+
+                if(returnedSpot.isPresent())
+                {
+                    returnedSpot.get().park(vehicle);
+                    notifyObservers();
+                    return  returnedSpot;
+                }
             }
+        }
+        finally {
+            lock.unlock();
         }
         return Optional.empty();
     }
+
 
     public long getAvailableParkingSpotCount(Vehicle vehicle)
     {
@@ -71,16 +83,16 @@ public class Floor {
         }
     }
 
-    public void park(ParkingSpot spot,Vehicle vehicle)
-    {
-       spot.park(vehicle);
-       notifyObservers();
-    }
-
     public void vacate(ParkingSpot spot)
     {
-        spot.vacate();
-        notifyObservers();
+        lock.lock();
+        try{
+            spot.vacate();
+            notifyObservers();
+        }finally {
+            lock.unlock();
+        }
+
     }
 
     @Override

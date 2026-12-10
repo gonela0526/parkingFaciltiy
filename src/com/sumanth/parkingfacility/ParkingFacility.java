@@ -27,7 +27,7 @@ public class ParkingFacility {
 
     public ParkingSpot getFreeSlot(Vehicle vehicle)
     {
-        Optional<ParkingSpot> parkingSpot = allocationStrategy.findSpot(new ArrayList<>(floors),vehicle);
+        Optional<ParkingSpot> parkingSpot = allocationStrategy.allocateSpot(new ArrayList<>(floors),vehicle);
 
         if(parkingSpot.isPresent())
         {

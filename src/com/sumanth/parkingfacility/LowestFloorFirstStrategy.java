@@ -7,11 +7,11 @@ import java.util.Optional;
 public class LowestFloorFirstStrategy implements SpotAllocationStrategy{
 
     @Override
-    public Optional<ParkingSpot> findSpot(List<Floor> floors, Vehicle vehicle) {
+    public Optional<ParkingSpot> allocateSpot(List<Floor> floors, Vehicle vehicle) {
         floors.sort(Comparator.comparingInt(Floor::getLevel));
         for(Floor floor: floors)
         {
-            Optional<ParkingSpot> parkingSpot =  floor.getFreeParkingSpot(vehicle);
+            Optional<ParkingSpot> parkingSpot =  floor.tryPark(vehicle);
             if(parkingSpot.isPresent())
             {
                 return parkingSpot;

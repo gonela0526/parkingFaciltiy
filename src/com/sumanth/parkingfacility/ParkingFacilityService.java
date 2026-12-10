@@ -1,12 +1,13 @@
 package com.sumanth.parkingfacility;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.concurrent.atomic.DoubleAdder;
 
 public class ParkingFacilityService{
 
     private final ParkingFacility parkingFacility;
     private final PricingStrategy pricingStrategy;
+    private final DoubleAdder totalRevenue = new DoubleAdder();
 
     ParkingFacilityService(ParkingFacility parkingFacility, PricingStrategy pricingStrategy)
     {
@@ -17,8 +18,6 @@ public class ParkingFacilityService{
     public Ticket parkVehicle(Vehicle vehicle, LocalDateTime entryTime)
     {
         ParkingSpot parkingSpot = parkingFacility.getFreeSlot(vehicle);
-        Floor floor = parkingFacility.getFloorByLevel(parkingSpot.getFloorLevel());
-        floor.park(parkingSpot,vehicle);
         Ticket ticket = new Ticket(vehicle,parkingSpot,entryTime);
 
         System.out.println("Ticket created successfully with Vehicle ID: "+ vehicle.getVehicleNumber()+
@@ -33,6 +32,7 @@ public class ParkingFacilityService{
         boolean isPaid = paymentStrategy.pay(fare);
         if(isPaid)
         {
+            totalRevenue.add(fare);
             ticket.setFare(fare);
             ticket.markExit(exitTime);
             Floor floor = parkingFacility.getFloorByLevel(ticket.getParkingSpot().getFloorLevel());
@@ -43,6 +43,11 @@ public class ParkingFacilityService{
 
 
         System.out.println("For the Vehicle: "+ticket.getVehicle().getVehicleNumber()+" the fare is: "+fare);
+    }
+
+    public double getTotalRevenue()
+    {
+        return totalRevenue.sum();
     }
 
 

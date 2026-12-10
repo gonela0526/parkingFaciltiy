@@ -8,9 +8,10 @@ public class DisplayBoard implements FloorObserver{
         System.out.println("Logs from Dashboard start");
         System.out.println("For the Floor Level: "+floorLevel);
 
-        for(ParkingSpotType spot :availableCounts.keySet())
+
+        for(ParkingSpotType spotType :ParkingSpotType.values())
         {
-            System.out.println("The "+spot+" type has "+availableCounts.getOrDefault(spot,0L)+" spots");
+            System.out.println("The "+spotType+" type has "+availableCounts.getOrDefault(spotType,0L)+" spots");
         }
 
         System.out.println("Dashboard logs ended");
